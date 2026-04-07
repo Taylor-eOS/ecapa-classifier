@@ -1,0 +1,7 @@
+torch
+torchaudio
+speechbrain
+pytorch-crf
+pydub
+pygame
+torchcodec
