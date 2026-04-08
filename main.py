@@ -74,7 +74,10 @@ def evaluate(model, val_loader, criterion):
             center_preds = torch.tensor([p[center] for p in preds], device=DEVICE)
             correct += (center_preds == labels).sum().item()
             total += labels.size(0)
-    avg_loss = total_loss / len(val_loader)
+    if total == 0:
+        print('Validation set empty or too small to evaluate.')
+        return float('inf'), 0.0
+    avg_loss = total_loss / max(len(val_loader), 1)
     accuracy = correct / total
     print(f'Accuracy: {accuracy * 100:.2f}%')
     print(f'Validation Loss: {avg_loss:.3f}')
@@ -141,7 +144,7 @@ def main(mode, input_file=None):
         optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE)
         train_dataset = AudioDataset('train', context_window=CONTEXT_WINDOW, device=DEVICE)
         val_dataset = AudioDataset('val', context_window=CONTEXT_WINDOW, device=DEVICE)
-        val_loader = DataLoader(val_dataset, BATCH_SIZE, shuffle=False, drop_last=True)
+        val_loader = DataLoader(val_dataset, BATCH_SIZE, shuffle=False, drop_last=False)
         total_batches = len(train_dataset) / BATCH_SIZE
         print(f'Samples: {len(train_dataset)}, Batches: {total_batches:.1f}')
         print(f'Context window: {CONTEXT_WINDOW}')
