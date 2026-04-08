@@ -79,8 +79,6 @@ def evaluate(model, val_loader, criterion):
         return float('inf'), 0.0
     avg_loss = total_loss / max(len(val_loader), 1)
     accuracy = correct / total
-    print(f'Accuracy: {accuracy * 100:.2f}%')
-    print(f'Validation Loss: {avg_loss:.3f}')
     return avg_loss, accuracy
 
 def infer(model, file_paths, context_chunks=None):
@@ -145,13 +143,17 @@ def main(mode, input_file=None):
         train_dataset = AudioDataset('train', context_window=CONTEXT_WINDOW, device=DEVICE)
         val_dataset = AudioDataset('val', context_window=CONTEXT_WINDOW, device=DEVICE)
         val_loader = DataLoader(val_dataset, BATCH_SIZE, shuffle=False, drop_last=False)
+        train_eval_size = min(len(train_dataset), len(val_dataset) * 2)
+        train_eval_indices = random.sample(range(len(train_dataset)), train_eval_size)
+        train_eval_subset = Subset(train_dataset, train_eval_indices)
+        train_eval_loader = DataLoader(train_eval_subset, BATCH_SIZE, shuffle=False, drop_last=False)
         total_batches = len(train_dataset) / BATCH_SIZE
         print(f'Samples: {len(train_dataset)}, Batches: {total_batches:.1f}')
         print(f'Context window: {CONTEXT_WINDOW}')
         print(f'Feedforward dim: {DIM_FEEDFORWARD}')
         print(f'Learning rate: {LEARNING_RATE}')
         print('-Training:-')
-        last_loss = float('inf')
+        last_val_loss = float('inf')
         highest_accuracy = MIN_ACCURACY
         best_model = None
         for epoch in range(MAX_EPOCHS):
@@ -160,21 +162,26 @@ def main(mode, input_file=None):
             train(model, train_dataset, optimizer)
             elapsed = time.time() - start_time
             print(f'Epoch took {elapsed:.0f}s')
-            loss, accuracy = evaluate(model, val_loader, criterion=None)
-            print(f'Loss delta: {(loss - last_loss) * -100:.2f}%')
-            last_loss = loss
+            train_loss, train_accuracy = evaluate(model, train_eval_loader, criterion=None)
+            val_loss, val_accuracy = evaluate(model, val_loader, criterion=None)
+            loss_gap = val_loss - train_loss
+            acc_gap = train_accuracy - val_accuracy
+            print(f'Train loss: {train_loss:.3f}  Val loss: {val_loss:.3f}  Gap: {loss_gap:+.3f}')
+            print(f'Train acc:  {train_accuracy * 100:.2f}%  Val acc:  {val_accuracy * 100:.2f}%  Gap: {acc_gap * 100:+.2f}%')
+            print(f'Val loss delta: {(val_loss - last_val_loss) * -100:.2f}%')
+            last_val_loss = val_loss
             filename = get_filename(epoch + 1)
-            if accuracy >= MIN_ACCURACY and accuracy >= highest_accuracy:
+            if val_accuracy >= MIN_ACCURACY and val_accuracy >= highest_accuracy:
                 torch.save(model.state_dict(), filename)
                 print(f'Model saved as {os.path.basename(filename)}')
-                highest_accuracy = accuracy
+                highest_accuracy = val_accuracy
                 if best_model and os.path.exists(best_model):
                     os.remove(best_model)
                 best_model = filename
             else:
                 print('Not saving model due to low accuracy')
-            if EARLY_STOPPING and accuracy >= ACCURACY_THRESHOLD:
-                print(f'Accuracy {accuracy:.4f} above threshold. Stopping early.')
+            if EARLY_STOPPING and val_accuracy >= ACCURACY_THRESHOLD:
+                print(f'Accuracy {val_accuracy:.4f} above threshold. Stopping early.')
                 break
             print('')
     elif mode == 'infer':
@@ -190,6 +197,5 @@ if __name__ == '__main__':
     import sys
     mode = 'infer' if len(sys.argv) > 1 else 'train'
     input_file = sys.argv[1] if len(sys.argv) > 1 else None
-
     main(mode, input_file=input_file)
 
